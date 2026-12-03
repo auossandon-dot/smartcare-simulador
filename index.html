@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Simulador interactivo del prototipo SmartCare (Secure N Protect, Duoc UC)">
+<title>Simulador SmartCare</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a lab tool shown to professors, calm but alive
+   IDEA the nurse-call panel of the room: the ESP32 node, its parlante and the call ladder, driven by the real .ino logic
+   PICTURE the live node monitor: big temperature, thermometer with zones, node box with clickable ACK, parlante waves
+   COLOUR fixed night palette from the team's deck: navy #013362 world, blue #62A9C8, amber #FFBD59 for action, red/green for state
+   TYPE Inter 800 display + Inter text, JetBrains Mono for MQTT payloads
+   LAYOUT laptop: monitor (wide) + escalation/Telegram column, controls under, log at bottom; phone: title, monitor, controls, ladder, log */
+:root{color-scheme:dark;--bg:#04193a;--bg2:#021024;--panel:#0b2a50;--panel2:#0e3360;--line:rgba(98,169,200,.24);--ink:#EAF3F8;--mut:#93B4CA;--blue:#62A9C8;--amber:#FFBD59;--red:#E5484D;--green:#2FD08A}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg2)}
+body{margin:0;color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;background:radial-gradient(1200px 700px at 30% -10%,#0d3566,var(--bg) 55%,var(--bg2))}
+.wrap{max-width:1240px;margin:0 auto;padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:800}
+.sub{color:var(--mut);margin:8px 0 0;font-size:16px}
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;margin-bottom:20px}
+.badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);color:#BFE2F2;font-size:14px;font-weight:600;white-space:nowrap}
+.grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:18px}
+.card{background:linear-gradient(180deg,rgba(18,52,90,.78),rgba(8,30,58,.78));border:1px solid var(--line);border-radius:22px;padding:20px}
+.mon{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:stretch}
+.lbl{color:var(--mut);font-size:14px;font-weight:600}
+.big{font-size:clamp(56px,7vw,84px);font-weight:800;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.state{display:inline-flex;align-items:center;gap:10px;margin-top:14px;padding:10px 16px;border-radius:14px;font-weight:800;font-size:18px;letter-spacing:.02em}
+.state i{width:12px;height:12px;border-radius:50%;background:currentColor;box-shadow:0 0 12px currentColor}
+.therm{position:relative;height:16px;border-radius:8px;margin:36px 0 34px;background:linear-gradient(90deg,#3b6fd6 0%,#62A9C8 22%,#2FD08A 30%,#2FD08A 63%,#FFBD59 70%,#E5484D 80%,#b3202a 100%)}
+.therm b{position:absolute;top:-6px;width:4px;height:28px;border-radius:2px;background:#fff;box-shadow:0 0 0 3px rgba(4,25,58,.8);transform:translateX(-2px);transition:left .25s}
+.therm span{position:absolute;top:22px;font-size:13px;color:var(--mut);transform:translateX(-50%);white-space:nowrap}
+.therm span.up{top:-24px;color:#FF9A9D}
+.hist{position:relative;height:200px;margin-top:16px;border-radius:14px;background:rgba(2,12,28,.45);border:1px solid var(--line)}
+.hist svg{position:absolute;inset:0;width:100%;height:100%}
+.timers{display:grid;gap:10px;margin-top:6px}
+.tm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;font-size:14px;color:var(--mut)}
+.tm b{color:var(--ink);font-variant-numeric:tabular-nums}
+.tm .bar{grid-column:1/-1;height:7px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden}
+.tm .bar div{height:100%;border-radius:4px;background:var(--amber);width:0}
+.node{position:relative;border-radius:20px;background:linear-gradient(180deg,#14365e,#081a33);border:1.5px solid rgba(98,169,200,.5);padding:18px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center}
+.node h3{margin:0 0 12px;font-size:16px;letter-spacing:.08em;display:flex;align-items:center;gap:10px}
+.led{display:inline-flex;flex-direction:column;align-items:center;gap:6px;margin-right:14px;font-size:12px;color:var(--mut);font-weight:600}
+.led i{width:22px;height:22px;border-radius:50%;background:var(--blue);transition:background .2s,box-shadow .2s}
+.ack{width:92px;height:92px;border-radius:50%;border:6px solid #EAF3F8;background:var(--red);color:#fff;font:800 18px Inter,sans-serif;letter-spacing:.06em;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4);transition:transform .1s,background .2s}
+.ack:active{transform:scale(.92)}
+.ack:focus-visible,.btn:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.spk{display:flex;align-items:center;gap:14px;margin-top:14px;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.spk svg{flex:none}
+.spk.on{background:rgba(229,72,77,.18);border-color:rgba(229,72,77,.7)}
+.spk .w{opacity:0}
+.spk.on .w{animation:wv 1s infinite}
+.spk.on .w2{animation-delay:.2s}
+@keyframes wv{0%,100%{opacity:.1}50%{opacity:1}}
+.ladder{display:grid;gap:10px}
+.step{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.step .n{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(98,169,200,.16);font-weight:800}
+.step b{display:block}
+.step small{color:var(--mut);font-size:13px}
+.pill{padding:5px 12px;border-radius:999px;font-size:13px;font-weight:700;white-space:nowrap;background:rgba(255,255,255,.06);color:var(--mut)}
+.step.ring{border-color:var(--amber);box-shadow:0 0 0 1px var(--amber) inset}
+.step.ring .pill{background:var(--amber);color:#1b1405;animation:bl .8s infinite}
+.step.miss .pill{background:rgba(229,72,77,.2);color:#FF9A9D}
+.step.sound{border-color:var(--red);box-shadow:0 0 24px rgba(229,72,77,.35)}
+.step.sound .pill{background:var(--red);color:#fff;animation:bl .5s infinite}
+@keyframes bl{50%{opacity:.55}}
+.tg{margin-top:16px;border-radius:18px;background:#e6eff5;color:#1b2f45;overflow:hidden}
+.tg header{background:var(--blue);color:#fff;padding:10px 14px;font-weight:700;display:flex;gap:10px;align-items:center}
+.tg header span{width:30px;height:30px;border-radius:50%;background:#fff;color:#4E9CC0;display:grid;place-items:center;font-size:12px;font-weight:800}
+.tg .feed{padding:10px;display:grid;gap:8px;max-height:220px;overflow:auto}
+.msg{background:#fff;border-radius:12px;padding:10px 12px 10px 16px;font-size:14px;line-height:1.45;border-left:5px solid var(--red)}
+.msg b{display:block}
+.msg.ok{border-left-color:#1FA86D}
+.msg time{display:block;color:#6b8296;font-size:12px}
+.ctrl{margin-top:18px;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:18px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer}
+.btn:hover{background:rgba(255,255,255,.12)}
+.btn.on{background:var(--amber);color:#1b1405;border-color:var(--amber)}
+.btn.main{background:var(--amber);color:#1b1405;border-color:var(--amber);font-weight:800}
+input[type=range]{width:100%;height:44px;accent-color:var(--amber);background:transparent}
+.rangeval{font-weight:800;font-variant-numeric:tabular-nums}
+.log{margin-top:18px}
+.log pre{margin:10px 0 0;max-height:260px;overflow:auto;font:13px/1.6 "JetBrains Mono",monospace;color:#cfe3f0;background:rgba(2,12,28,.6);border-radius:14px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.log .tp{color:var(--amber)}
+.log .ser{color:#7fa3bb}
+.note{color:var(--mut);font-size:13px;margin-top:14px}
+.flex{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+@media(max-width:900px){.grid,.ctrl{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.mon{grid-template-columns:minmax(0,1fr)}.ack{width:80px;height:80px}.card{padding:16px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body style="margin:0">
+
+
+<div class="wrap">
+ <div class="top">
+  <div><h1>Simulador SmartCare</h1><p class="sub">Habitación 102 · misma lógica del nodo ESP32 del prototipo (completo_demo_v2_3.ino)</p></div>
+  <div class="badge" id="clock">Tiempo simulado 0:00</div>
+ </div>
+
+ <div class="grid">
+  <section class="card" aria-label="Monitor de la habitación">
+   <div class="mon">
+    <div>
+     <div class="lbl">Temperatura (DHT11)</div>
+     <div class="big" id="tBig">22,0 °C</div>
+     <div class="state" id="state"><i></i><span>NORMAL</span></div>
+     <div class="therm" id="therm"><b id="tMark"></b></div>
+     <div class="timers" id="timers"></div>
+     <div class="hist" aria-label="Temperatura del último minuto"><svg id="hist"></svg></div>
+    </div>
+    <div>
+     <div class="node">
+      <div>
+       <h3>NODO ESP32 <i id="stLed" style="width:10px;height:10px;border-radius:50%;background:var(--green);display:inline-block"></i></h3>
+       <span class="led"><i id="ledDHT"></i>DHT11</span><span class="led"><i id="ledMQ2"></i>MQ-2</span>
+      </div>
+      <button class="ack" id="ackBtn" aria-label="Presionar botón ACK">ACK</button>
+     </div>
+     <div class="spk" id="spk">
+      <svg width="44" height="44" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path class="w" d="M15.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path class="w w2" d="M18.5 6a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <div><b id="spkT">Parlante en silencio</b><div class="lbl" id="spkS">Suena solo si la alerta es urgente</div></div>
+     </div>
+     <div class="spk" style="margin-top:10px">
+      <div style="flex:1"><div class="lbl">Gas / humo (MQ-2)</div><b id="mqV">ADC 90 · normal</b></div>
+     </div>
+    </div>
+   </div>
+  </section>
+
+  <section class="card" aria-label="Avisos al personal">
+   <div class="flex"><b style="font-size:18px">VM Issabel: avisos</b><span class="pill" id="grab">Sin llamadas</span></div>
+   <div class="ladder" style="margin-top:12px">
+    <div class="step" id="s1"><div class="n">1</div><div><b>Anexo 1</b><small>MicroSIP · audio grabado</small></div><span class="pill">En espera</span></div>
+    <div class="step" id="s2"><div class="n">2</div><div><b>Anexo 2</b><small>MicroSIP · audio grabado</small></div><span class="pill">En espera</span></div>
+    <div class="step" id="s3"><div class="n">3</div><div><b>Parlante</b><small>30 s sin ACK, o caso grave</small></div><span class="pill">En espera</span></div>
+   </div>
+   <div class="tg"><header><span>SC</span>Bot SmartCare · Telegram</header><div class="feed" id="feed"><div class="msg ok"><b>Bot listo</b>Esperando alertas de la habitación 102</div></div></div>
+  </section>
+ </div>
+
+ <div class="ctrl">
+  <section class="card" aria-label="Controles">
+   <div class="flex"><label class="lbl" for="temp">Temperatura de la pieza</label><span class="rangeval" id="tVal">22 °C</span></div>
+   <input type="range" id="temp" min="5" max="45" step="0.5" value="22">
+   <div class="row">
+    <button class="btn" data-t="22">Normal 22 °C</button>
+    <button class="btn" data-t="33">Calor 33 °C</button>
+    <button class="btn" data-t="36">Calor grave 36 °C</button>
+    <button class="btn" data-t="14">Frío 14 °C</button>
+    <button class="btn" data-t="11">Frío grave 11 °C</button>
+    <button class="btn" id="smoke" aria-pressed="false">Humo / gas</button>
+   </div>
+  </section>
+  <section class="card" aria-label="Simulación">
+   <div class="lbl">Simulación</div>
+   <div class="row">
+    <button class="btn main" id="demo">Ver escenario del video</button>
+    <button class="btn" id="reset">Reiniciar</button>
+   </div>
+   <div class="row" role="group" aria-label="Velocidad">
+    <button class="btn" data-s="1">1×</button><button class="btn on" data-s="3">3×</button><button class="btn" data-s="10">10×</button>
+    <button class="btn" id="snd" aria-pressed="false">Sonido: no</button>
+   </div>
+  </section>
+ </div>
+
+ <section class="card log" aria-label="Registro">
+  <div class="flex"><b style="font-size:18px">Monitor serie y MQTT</b><span class="lbl">tópico alerta/habitacion102</span></div>
+  <pre id="log"></pre>
+  <p class="note">Umbrales y tiempos del .ino: alerta bajo 15 °C o sobre 31 °C (3 s de confirmación), urgente con 12 °C o menos o 35 °C o más, MQ-2 desde ADC 250, parlante a los 30 s sin ACK, vigilancia de 60 s tras el ACK y 10 s estables en 16–30 °C. Los tiempos de timbre de los anexos son un ejemplo; la espera inicial de 120 s del MQ-2 se omite.</p>
+ </section>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const fmt=v=>v.toFixed(1).replace('.',',');
+const S={DHT:'DHT11',MQ2:'MQ2_HUMO'};
+let sim,src,esc,speed=3,sound=false,demo=null,ctx=null,beepT=0;
+const boot=Math.floor(Math.random()*0xffffffff).toString(16).toUpperCase().padStart(8,'0');
+function newSrc(){return{valida:true,dispara:false,grave:false,recupera:true,confirmando:false,activa:false,reconocida:false,estuvoNormal:false,normalizada:false,contandoNormal:false,urgente:false,persist:false,iniC:0,inicio:0,ack:0,iniN:0,id:'',detalle:''}}
+function reset(){sim={t:0,temp:22,adc:90,lastD:-9,lastM:-9,reading:22,seq:0,hist:[],lastH:-9};src={DHT:newSrc(),MQ2:newSrc()};esc={on:false,t0:0,grab:1};demo=null;
+ $('log').innerHTML='';$('feed').innerHTML='<div class="msg ok"><b>Bot listo</b>Esperando alertas de la habitación 102</div>';
+ ser('===== SECURE N PROTECT - SMARTCARE (HAB 102) =====');ser('MQTT conectado; suscripcion de audio y ACK remoto solicitada.');ser('Sistema SmartCare listo.');
+ $('temp').value=22;setTemp(22);setSmoke(false);}
+const clk=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+function line(html){const p=$('log');p.insertAdjacentHTML('afterbegin',html+'\n');}
+function esc_(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+function ser(t){line(`<span class="ser">[${Math.floor(sim.t)} s] ${esc_(t)}</span>`)}
+function evento(tipo,f,extra){const a=src[f];const txt=`${tipo},SENSOR=${S[f]},ID=${a.id}${extra?','+extra:''}`;line(`[${Math.floor(sim.t)} s] <span class="tp">alerta/habitacion102</span> ${esc_(txt)}`)}
+function tg(title,body,ok){const f=$('feed');f.insertAdjacentHTML('afterbegin',`<div class="msg${ok?' ok':''}"><time>Simulado ${clk(sim.t)}</time><b>${esc_(title)}</b>${esc_(body)}</div>`)}
+const name=f=>f==='DHT'?'calor/frío':'humo o gas';
+function fresh(f){return src[f].valida}
+function activar(f){const a=src[f];Object.assign(a,{activa:true,reconocida:false,estuvoNormal:false,normalizada:false,contandoNormal:false,confirmando:false,persist:false,inicio:sim.t,ack:0,iniN:0});
+ a.urgente=a.grave;a.id=`${boot}-${++sim.seq}-${f==='DHT'?0:2}`;
+ evento('ALERTA_ACTIVA',f,`NIVEL=${a.urgente?'ALTA':'MEDIA'},${a.detalle}`);ser('Incidente abierto. Esperando ACK.');
+ tg(f==='DHT'?'ALERTA: temperatura '+(sim.reading>31?'alta':'baja'):'ALERTA: humo o gas',f==='DHT'?`Habitación 102 · Temp. ambiente: ${fmt(sim.reading)} °C`:`Habitación 102 · MQ-2 ADC ${sim.adc}`);
+ if(a.urgente)tg('Caso grave: suena el parlante','Habitación 102');
+ if(!esc.on)esc={on:true,t0:sim.t,grab:1};}
+function urgente(f,why){src[f].urgente=true;tg('Sin confirmación (ACK)','Nivel ALTA: suena el parlante · Habitación 102');ser(why)}
+function resolver(f){evento('ALERTA_RESUELTA',f,'ESTADO=RECONOCIDA_Y_NORMALIZADA');Object.assign(src[f],{activa:false,urgente:false,reconocida:false,estuvoNormal:false,normalizada:false,confirmando:false,contandoNormal:false,persist:false});ser('Resuelta y rearmada: '+S[f])}
+function persistente(f,motivo){const a=src[f];a.persist=true;a.urgente=true;evento('ALERTA_PERSISTENTE',f,'MOTIVO='+motivo);tg('Alerta persistente','Se marcó atendida pero no se ha solucionado · Habitación 102');esc={on:true,t0:sim.t,grab:2}}
+function ackPress(){let alguna=false;for(const f of ['DHT','MQ2']){const a=src[f];if(!a.activa||(a.reconocida&&!a.persist))continue;alguna=true;
+  Object.assign(a,{reconocida:true,ack:sim.t,urgente:false,persist:false,confirmando:false,normalizada:false,contandoNormal:false,estuvoNormal:false});
+  if(fresh(f)&&a.recupera){a.contandoNormal=true;a.iniN=sim.t}
+  evento('ALERTA_RECONOCIDA',f,'ESTADO=EN_ATENCION');ser(`ACK aplicado a ${S[f]}: ventana de vigilancia de 60s iniciada.`);tg('ACK recibido','Un cuidador presionó el botón: alerta en atención',true)}
+ if(!alguna)ser('ACK: no hay alertas pendientes de reconocer.');else esc.on=false;
+ const b=$('ackBtn');b.style.transform='scale(.9)';setTimeout(()=>b.style.transform='',150)}
+function evaluar(f){const a=src[f],now=sim.t;
+ if(!a.activa){if(!fresh(f)||!a.dispara){a.confirmando=false;return}if(!a.confirmando){a.confirmando=true;a.iniC=now}if(now-a.iniC>=3)activar(f);return}
+ if(!a.reconocida){if(a.grave&&!a.urgente)urgente(f,'Lectura grave: parlante inmediato.');if(now-a.inicio>=30&&!a.urgente)urgente(f,'30 s sin ACK: nivel ALTA, parlante.');return}
+ if(a.recupera){a.confirmando=false;if(!a.contandoNormal){a.contandoNormal=true;a.iniN=now}if(!a.normalizada&&now-a.iniN>=10){a.normalizada=true;a.estuvoNormal=true;evento('CONDICION_NORMALIZADA',f,'ESTADO=ESTABLE')}}
+ else{a.contandoNormal=false;if(a.normalizada){a.normalizada=false;evento('CONDICION_ANORMAL',f,a.detalle)}}
+ if(a.dispara&&a.estuvoNormal&&!a.persist){if(!a.confirmando){a.confirmando=true;a.iniC=now}if(now-a.iniC>=3){a.ack=now;persistente(f,'RECAIDA_POST_ACK');return}}else if(!a.dispara)a.confirmando=false;
+ if(now-a.ack>=60){if(a.normalizada)resolver(f);else if(!a.persist&&a.contandoNormal){}else if(!a.persist)persistente(f,'NO_NORMALIZADA')}}
+function leer(){const now=sim.t;
+ if(now-sim.lastD>=3){sim.lastD=now;sim.reading=sim.temp;const a=src.DHT,T=sim.temp;a.dispara=T<15||T>31;a.grave=T<=12||T>=35;a.recupera=T>=16&&T<=30;a.detalle=`TEMP=${T.toFixed(1)}C,CONDICION=${T<15?'FRIO':T>31?'CALOR':'EN_RANGO'}`}
+ if(now-sim.lastM>=1){sim.lastM=now;const a=src.MQ2,v=sim.adc;a.dispara=v>=250;a.grave=true;a.recupera=v<=160;a.detalle=`ADC=${v.toFixed(1)}`}}
+function parlante(){return ['DHT','MQ2'].some(f=>{const a=src[f];return a.activa&&a.urgente&&!(a.reconocida&&!a.persist&&sim.t-a.ack<60)})}
+// Issabel escalation (ring times are an example)
+function ladder(){const e=sim.t-esc.t0,spk=parlante();let s1='wait',s2='wait',next=null;
+ if(esc.on){if(e<3){}else if(e<15)s1='ring';else if(e<27){s1='miss';s2='ring'}else{s1=s2='miss';
+   if(spk){const k=e-Math.max(30,27);const c=Math.max(0,Math.floor((e-30)/10));const ph=(e-30)-c*10;if(e>=40&&ph<6){s1=s2='ring'}next=e<40?40-e:10-ph}}}
+ return{s1,s2,s3:spk?'sound':'wait',next}}
+function setStep(id,st,txt){const el=$(id);el.className='step '+(st==='wait'?'':st);el.querySelector('.pill').textContent=txt}
+function setTemp(v){sim.temp=+v;$('tVal').textContent=fmt(+v)+' °C'}
+function setSmoke(on){sim.adc=on?420:90;const b=$('smoke');b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)}
+function tone(f,d,g){if(!sound||!ctx)return;const o=ctx.createOscillator(),gn=ctx.createGain();o.frequency.value=f;o.type='triangle';gn.gain.setValueAtTime(g,ctx.currentTime);gn.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+d);o.connect(gn).connect(ctx.destination);o.start();o.stop(ctx.currentTime+d)}
+// thermometer ticks
+{const th=$('therm');[[12,'12 °C grave','up'],[15,'15 °C',''],[31,'31 °C',''],[35,'35 °C grave','up']].forEach(([v,l,c])=>th.insertAdjacentHTML('beforeend',`<span class="${c}" style="left:${(v-5)/40*100}%">${l}</span>`))}
+function drawHist(){const sv=$('hist'),W=sv.clientWidth,H=sv.clientHeight;if(!W)return;const y=v=>H-10-(Math.min(45,Math.max(5,v))-5)/40*(H-24);const t1=Math.max(60,sim.t),t0=t1-60;const x=t=>(t-t0)/60*(W-16)+8;
+ const pts=sim.hist.filter(p=>p[0]>=t0);const d=pts.map((p,i)=>(i?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1)).join(' ');const last=pts[pts.length-1]||[sim.t,sim.reading];const c=last[1]<15||last[1]>31?'#FF7A7E':'#2FD08A';
+ sv.innerHTML=`<line x1="8" x2="${W-8}" y1="${y(31)}" y2="${y(31)}" stroke="#E5484D" stroke-dasharray="6 6" opacity=".7"/><line x1="8" x2="${W-8}" y1="${y(15)}" y2="${y(15)}" stroke="#62A9C8" stroke-dasharray="6 6" opacity=".7"/><text x="${W-12}" y="${y(31)+16}" text-anchor="end" fill="#FF9A9D" font-size="12" font-weight="700">31 °C</text><text x="${W-12}" y="${y(15)+16}" text-anchor="end" fill="#62A9C8" font-size="12" font-weight="700">15 °C</text><text x="12" y="18" fill="#93B4CA" font-size="12">Último minuto</text><path d="${d}" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round"/><circle cx="${x(last[0])}" cy="${y(last[1])}" r="5" fill="${c}"/>`}
+function draw(){const T=sim.reading,a=src.DHT,m=src.MQ2;drawHist();
+ $('clock').textContent='Tiempo simulado '+clk(sim.t);
+ $('tBig').textContent=fmt(T)+' °C';$('tBig').style.color=T<15||T>31?'#FF7A7E':(T<16||T>30?'#FFBD59':'#2FD08A');
+ $('tMark').style.left=Math.min(100,Math.max(0,(T-5)/40*100))+'%';
+ const act=[a,m].find(x=>x.activa),spk=parlante();let st,col;
+ if(act&&act.persist){st='ALERTA PERSISTENTE';col='#E5484D'}
+ else if(act&&act.reconocida){st=act.normalizada?'NORMALIZADA · EN ATENCIÓN':'EN ATENCIÓN';col='#2FD08A'}
+ else if(act){st=act.urgente?'ALERTA · NIVEL ALTA':'ALERTA · NIVEL MEDIA';col=act.urgente?'#E5484D':'#FFBD59'}
+ else if(a.confirmando||m.confirmando){st='CONFIRMANDO LECTURA';col='#FFBD59'}else{st='NORMAL';col='#2FD08A'}
+ const s=$('state');s.querySelector('span').textContent=st;s.style.color=col;s.style.background=col+'22';
+ // timers
+ const rows=[];const now=sim.t;
+ for(const [f,x] of [['DHT',a],['MQ2',m]]){const n=f==='DHT'?'DHT11':'MQ-2';
+  if(x.confirmando&&!x.activa)rows.push([`${n}: confirmando`,now-x.iniC,3]);
+  if(x.activa&&!x.reconocida&&!x.urgente)rows.push([`${n}: sin ACK (parlante a los 30 s)`,now-x.inicio,30]);
+  if(x.activa&&x.reconocida&&!x.persist){rows.push([`${n}: vigilancia tras el ACK`,now-x.ack,60]);if(x.contandoNormal&&!x.normalizada)rows.push([`${n}: estable en rango`,now-x.iniN,10])}
+  if(x.activa&&x.reconocida&&x.persist)rows.push([`${n}: alerta persistente, presiona ACK`,0,0])}
+ const L=ladder();if(L.next!=null)rows.push(['Issabel: nueva llamada en',10-Math.min(10,L.next),10]);
+ $('timers').innerHTML=rows.map(([l,v,mx])=>`<div class="tm"><span>${l}</span><b>${mx?Math.min(v,mx).toFixed(0)+' / '+mx+' s':''}</b>${mx?`<div class="bar"><div style="width:${Math.min(100,v/mx*100)}%"></div></div>`:''}</div>`).join('')||'<div class="tm"><span>Sin alertas. Sube la temperatura sobre 31 °C o activa humo.</span></div>';
+ $('ledDHT').style.background=a.activa?'#E5484D':a.confirmando?'#FFBD59':'#62A9C8';$('ledDHT').style.boxShadow=a.activa?'0 0 14px #E5484D':'none';
+ $('ledMQ2').style.background=m.activa?'#E5484D':m.confirmando?'#FFBD59':'#62A9C8';$('ledMQ2').style.boxShadow=m.activa?'0 0 14px #E5484D':'none';
+ $('stLed').style.background=act&&!act.reconocida?(Math.floor(now*3)%2?'#E5484D':'#5a1f22'):'#2FD08A';
+ $('ackBtn').style.background=act&&(!act.reconocida||act.persist)?'#E5484D':'#2FD08A';
+ $('spk').classList.toggle('on',spk);$('spk').style.color=spk?'#FF8A8E':'#93B4CA';$('spkT').textContent=spk?'Parlante sonando':'Parlante en silencio';
+ $('mqV').textContent=`ADC ${sim.adc} · ${sim.adc>=250?'sobre 250':'normal'}`;
+ const lab={wait:'En espera',ring:'Llamando…',miss:'Sin respuesta',sound:'¡Sonando!'};
+ setStep('s1',L.s1,L.next!=null&&L.s1==='ring'?'Rellamada':lab[L.s1]);setStep('s2',L.s2,L.next!=null&&L.s2==='ring'?'Rellamada':lab[L.s2]);setStep('s3',L.s3,lab[L.s3]);
+ $('grab').textContent=esc.on?(esc.grab===2?'Segunda grabación':'Primera grabación'):'Sin llamadas';
+ if(sound&&spk&&performance.now()-beepT>450){beepT=performance.now();tone(Math.floor(now*2)%2?880:660,.35,.15)}
+ if(sound&&!spk&&(L.s1==='ring'||L.s2==='ring')&&performance.now()-beepT>1500){beepT=performance.now();tone(480,.6,.06)}}
+// demo: the video's story
+const DEMO=[[0,()=>{$('temp').value=34;setTemp(34)}],[39,()=>ackPress()],[40,()=>{$('temp').value=28;setTemp(28)}]];
+let last=performance.now();
+function loop(n){const dt=Math.min(.1,(n-last)/1000);last=n;let steps=Math.ceil(dt*speed/.05);const h=dt*speed/steps;
+ for(let i=0;i<steps;i++){sim.t+=h;if(demo){const e=sim.t-demo.t0;while(demo.i<DEMO.length&&e>=DEMO[demo.i][0]){DEMO[demo.i][1]();demo.i++}if(demo.i>=DEMO.length&&e>45)demo=null}
+  leer();evaluar('DHT');evaluar('MQ2');if(sim.t-sim.lastH>=.5){sim.lastH=sim.t;sim.hist.push([sim.t,sim.reading]);if(sim.hist.length>200)sim.hist.shift()}}
+ draw();requestAnimationFrame(loop)}
+$('temp').addEventListener('input',e=>setTemp(e.target.value));
+document.querySelectorAll('[data-t]').forEach(b=>b.addEventListener('click',()=>{$('temp').value=b.dataset.t;setTemp(b.dataset.t)}));
+document.querySelectorAll('[data-s]').forEach(b=>b.addEventListener('click',()=>{speed=+b.dataset.s;document.querySelectorAll('[data-s]').forEach(x=>x.classList.toggle('on',x===b))}));
+$('smoke').addEventListener('click',()=>setSmoke(sim.adc<250));
+$('ackBtn').addEventListener('click',ackPress);
+$('reset').addEventListener('click',reset);
+$('demo').addEventListener('click',()=>{reset();demo={t0:sim.t,i:0};ser('Escenario del video: calor, nadie contesta, parlante, ACK y seguimiento de 60 s.')});
+$('snd').addEventListener('click',()=>{sound=!sound;try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume()}catch(e){sound=false}$('snd').textContent='Sonido: '+(sound?'sí':'no');$('snd').classList.toggle('on',sound);$('snd').setAttribute('aria-pressed',sound)});
+reset();requestAnimationFrame(loop);
+}
+</script>
+
+<footer style="text-align:center;color:#93B4CA;font:13px Inter,sans-serif;padding:0 16px 28px">Secure N Protect · SmartCare — Ibsan Carrasco, Augusto Ossandón y Nicolás Posada · Duoc UC</footer>
+</body>
+</html>
