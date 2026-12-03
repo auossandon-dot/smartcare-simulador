@@ -166,7 +166,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--amber);background:tr
    </div>
    <div class="row" role="group" aria-label="Velocidad">
     <button class="btn" data-s="1">1×</button><button class="btn on" data-s="3">3×</button><button class="btn" data-s="10">10×</button>
-    <button class="btn" id="snd" aria-pressed="false">Sonido: no</button>
+    <button class="btn on" id="snd" aria-pressed="true">Sonido: sí</button>
    </div>
   </section>
  </div>
@@ -183,7 +183,10 @@ input[type=range]{width:100%;height:44px;accent-color:var(--amber);background:tr
 const $=id=>document.getElementById(id);
 const fmt=v=>v.toFixed(1).replace('.',',');
 const S={DHT:'DHT11',MQ2:'MQ2_HUMO'};
-let sim,src,esc,speed=3,sound=false,demo=null,ctx=null,beepT=0;
+let sim,src,esc,speed=3,sound=true,demo=null,ctx=null,beepT=0;
+const unlock=()=>{try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();if(ctx.state!=='running')ctx.resume()}catch(e){}};
+['pointerdown','touchstart','keydown'].forEach(ev=>document.addEventListener(ev,unlock,{passive:true,capture:true}));
+const chime=(fs,g=.12,gap=.09)=>fs.forEach((f,i)=>setTimeout(()=>tone(f,.45,g),i*gap*1000));
 const boot=Math.floor(Math.random()*0xffffffff).toString(16).toUpperCase().padStart(8,'0');
 function newSrc(){return{valida:true,dispara:false,grave:false,recupera:true,confirmando:false,activa:false,reconocida:false,estuvoNormal:false,normalizada:false,contandoNormal:false,urgente:false,persist:false,iniC:0,inicio:0,ack:0,iniN:0,id:'',detalle:''}}
 function reset(){sim={t:0,temp:22,adc:90,lastD:-9,lastM:-9,reading:22,seq:0,hist:[],lastH:-9};src={DHT:newSrc(),MQ2:newSrc()};esc={on:false,t0:0,grab:1};demo=null;
@@ -195,12 +198,12 @@ function line(html){const p=$('log');p.insertAdjacentHTML('afterbegin',html+'\n'
 function esc_(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
 function ser(t){line(`<span class="ser">[${Math.floor(sim.t)} s] ${esc_(t)}</span>`)}
 function evento(tipo,f,extra){const a=src[f];const txt=`${tipo},SENSOR=${S[f]},ID=${a.id}${extra?','+extra:''}`;line(`[${Math.floor(sim.t)} s] <span class="tp">alerta/habitacion102</span> ${esc_(txt)}`)}
-function tg(title,body,ok){const f=$('feed');f.insertAdjacentHTML('afterbegin',`<div class="msg${ok?' ok':''}"><time>Simulado ${clk(sim.t)}</time><b>${esc_(title)}</b>${esc_(body)}</div>`)}
+function tg(title,body,ok){chime(ok?[880,1174.7]:[1318.5,1760],.1);const f=$('feed');f.insertAdjacentHTML('afterbegin',`<div class="msg${ok?' ok':''}"><time>Simulado ${clk(sim.t)}</time><b>${esc_(title)}</b>${esc_(body)}</div>`)}
 const name=f=>f==='DHT'?'calor/frío':'humo o gas';
 function fresh(f){return src[f].valida}
 function activar(f){const a=src[f];Object.assign(a,{activa:true,reconocida:false,estuvoNormal:false,normalizada:false,contandoNormal:false,confirmando:false,persist:false,inicio:sim.t,ack:0,iniN:0});
  a.urgente=a.grave;a.id=`${boot}-${++sim.seq}-${f==='DHT'?0:2}`;
- evento('ALERTA_ACTIVA',f,`NIVEL=${a.urgente?'ALTA':'MEDIA'},${a.detalle}`);ser('Incidente abierto. Esperando ACK.');
+ evento('ALERTA_ACTIVA',f,`NIVEL=${a.urgente?'ALTA':'MEDIA'},${a.detalle}`);chime([988,784,988,784],.16,.22);ser('Incidente abierto. Esperando ACK.');
  tg(f==='DHT'?'ALERTA: temperatura '+(sim.reading>31?'alta':'baja'):'ALERTA: humo o gas',f==='DHT'?`Habitación 102 · Temp. ambiente: ${fmt(sim.reading)} °C`:`Habitación 102 · MQ-2 ADC ${sim.adc}`);
  if(a.urgente)tg('Caso grave: suena el parlante','Habitación 102');
  if(!esc.on)esc={on:true,t0:sim.t,grab:1};}
@@ -210,7 +213,7 @@ function persistente(f,motivo){const a=src[f];a.persist=true;a.urgente=true;even
 function ackPress(){let alguna=false;for(const f of ['DHT','MQ2']){const a=src[f];if(!a.activa||(a.reconocida&&!a.persist))continue;alguna=true;
   Object.assign(a,{reconocida:true,ack:sim.t,urgente:false,persist:false,confirmando:false,normalizada:false,contandoNormal:false,estuvoNormal:false});
   if(fresh(f)&&a.recupera){a.contandoNormal=true;a.iniN=sim.t}
-  evento('ALERTA_RECONOCIDA',f,'ESTADO=EN_ATENCION');ser(`ACK aplicado a ${S[f]}: ventana de vigilancia de 60s iniciada.`);tg('ACK recibido','Un cuidador presionó el botón: alerta en atención',true)}
+  evento('ALERTA_RECONOCIDA',f,'ESTADO=EN_ATENCION');ser(`ACK aplicado a ${S[f]}: ventana de vigilancia de 60s iniciada.`);tg('ACK recibido','Un cuidador presionó el botón: alerta en atención',true);chime([587.3,740,880,1174.7],.12,.08)}
  if(!alguna)ser('ACK: no hay alertas pendientes de reconocer.');else esc.on=false;
  const b=$('ackBtn');b.style.transform='scale(.9)';setTimeout(()=>b.style.transform='',150)}
 function evaluar(f){const a=src[f],now=sim.t;
@@ -282,7 +285,7 @@ $('smoke').addEventListener('click',()=>setSmoke(sim.adc<250));
 $('ackBtn').addEventListener('click',ackPress);
 $('reset').addEventListener('click',reset);
 $('demo').addEventListener('click',()=>{reset();demo={t0:sim.t,i:0};ser('Escenario del video: calor, nadie contesta, parlante, ACK y seguimiento de 60 s.')});
-$('snd').addEventListener('click',()=>{sound=!sound;try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume()}catch(e){sound=false}$('snd').textContent='Sonido: '+(sound?'sí':'no');$('snd').classList.toggle('on',sound);$('snd').setAttribute('aria-pressed',sound)});
+$('snd').addEventListener('click',()=>{sound=!sound;if(sound)unlock();$('snd').textContent='Sonido: '+(sound?'sí':'no');$('snd').classList.toggle('on',sound);$('snd').setAttribute('aria-pressed',sound)});
 reset();requestAnimationFrame(loop);
 }
 </script>
